@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Security QR Scanner</title>
+
+<!-- QR Scanner Library -->
+<script src="https://unpkg.com/html5-qrcode"></script>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background:#e3f2fd;
+  margin:0;
+  padding:20px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+}
+
+h2 {
+  color:#1565c0;
+  margin-top:10px;
+}
+
+#reader {
+  width:320px;
+  max-width:100%;
+  margin:12px auto;
+  border-radius:10px;
+  overflow:hidden;
+}
+
+.info {
+  width:320px;
+  max-width:100%;
+  background:white;
+  padding:14px;
+  border-radius:10px;
+  box-shadow:0 2px 8px rgba(0,0,0,0.1);
+  margin-top:10px;
+}
+
+.info p { margin:4px 0; }
+
+.controls {
+  margin-top:10px;
+  display:flex;
+  gap:10px;
+  justify-content:center;
+}
+
+button {
+  padding:12px 16px;
+  border:none;
+  border-radius:8px;
+  cursor:pointer;
+  font-size:14px;
+  color:white;
+}
+
+#entryBtn { background:#1565c0; }
+#exitBtn { background:#2e7d32; }
+
+button:disabled {
+  opacity:0.6;
+  cursor:not-allowed;
+}
+
+footer {
+  margin-top:20px;
+  font-size:12px;
+  color:#444;
+}
+</style>
+</head>
+
+<body>
+
+<h2>Security QR Scanner</h2>
+
+<div id="reader"></div>
+
+<!-- Info Box -->
+<div id="infoBox" class="info" style="display:none;">
+  <p><b>Scanned Ticket</b></p>
+  <p><b>Ticket ID:</b> <span id="ti"></span></p>
+  <p><b>Owner:</b> <span id="ow"></span></p>
+  <p><b>Plate:</b> <span id="pl"></span></p>
+  <p><b>Vehicle:</b> <span id="vt"></span></p>
+  <p><b>Floor:</b> <span id="fl"></span></p>
+  <p><b>Zone:</b> <span id="zc"></span> &nbsp; <b>Slot:</b> <span id="sn"></span></p>
+
+  <div class="controls">
+    <button id="entryBtn">Mark Entry</button>
+    <button id="exitBtn">Mark Exit</button>
+  </div>
+</div>
+
+<footer>© 2025 Smart Parking System</footer>
+
+<script>
+let lastPayload = null;
+
+// Initialize scanner
+const scanner = new Html5Qrcode("reader");
+
+// Start scanning with rear camera
+scanner.start(
+  { facingMode: "environment" },
+  { fps: 10, qrbox: 250 },
+
+  /*************** QR DETECTED ***************/
+  decoded => {
+    try {
+      const parsed = JSON.parse(decoded);
+      if (parsed.ticket_uid) {
+        populateInfo(parsed);
+        lastPayload = parsed;
+      }
+    } catch (e) {
+      // If QR contains ONLY the UID (fallback)
+      lastPayload = { ticket_uid: decoded.trim() };
+      populateInfo(lastPayload, true);
+    }
+  },
+
+  err => { /* ignore scanning errors */ }
+).catch(err => {
+  alert("Camera access failed: " + err);
+});
+
+/*************** FILL UI WITH SCANNED DATA ***************/
+function populateInfo(data, minimal=false) {
+  document.getElementById("infoBox").style.display = "block";
+
+  document.getElementById("ti").innerText = data.ticket_uid || 'N/A';
+  document.getElementById("ow").innerText = minimal ? 'N/A' : data.owner;
+  document.getElementById("pl").innerText = minimal ? 'N/A' : data.plate;
+  document.getElementById("vt").innerText = minimal ? 'N/A' : data.vtype;
+  document.getElementById("fl").innerText = minimal ? 'N/A' : data.floor;
+  document.getElementById("zc").innerText = minimal ? 'N/A' : data.zone_code;
+  document.getElementById("sn").innerText = minimal ? 'N/A' : data.slot_number;
+}
+
+/*************** SEND ENTRY/EXIT EVENT ***************/
+async function sendEvent(type) {
+  if (!lastPayload || !lastPayload.ticket_uid) {
+    alert("No ticket scanned.");
+    return;
+  }
+
+  if (!confirm(`Confirm mark as ${type.toUpperCase()}?`)) return;
+
+  const fd = new FormData();
+  fd.append("ticket_uid", lastPayload.ticket_uid);
+  fd.append("event_type", type);
+
+  try {
+    const res = await fetch("api/logs.php", { method:"POST", body:fd });
+    const json = await res.json();
+
+    if (json.success) {
+      alert(`Successfully marked as ${type.toUpperCase()}.`);
+    } else {
+      alert("Error: " + (json.error || "Unknown error"));
+    }
+  } catch (err) {
+    alert("Network error.");
+  }
+}
+
+document.getElementById("entryBtn").onclick = () => sendEvent("entry");
+document.getElementById("exitBtn").onclick = () => sendEvent("exit");
+</script>
+
+</body>
+</html>
